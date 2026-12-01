@@ -14,6 +14,7 @@ import android.graphics.RectF
 import android.graphics.drawable.BitmapDrawable
 import androidx.exifinterface.media.ExifInterface
 import android.net.Uri
+import android.os.Bundle
 import android.util.AttributeSet
 import android.util.Log
 import android.view.LayoutInflater
@@ -64,6 +65,10 @@ class IONCAMRImageEditorView @JvmOverloads constructor(
   // Flag to check if the image is ready to be drawn
   private var isImageReady = false
 
+  // Edit operations applied so far (ROTATE_LEFT / FLIP), in order, so they can be replayed
+  // on a freshly loaded image after a configuration change, e.g. screen rotation.
+  private val appliedOperations = mutableListOf<Char>()
+
   init {
     LayoutInflater.from(context).inflate(getResourceId("layout/image_editor_view"), this)
 
@@ -89,12 +94,46 @@ class IONCAMRImageEditorView @JvmOverloads constructor(
 
   }
 
+  /**
+   * Saves the current editing state (rotations, flips and crop), to be restored
+   * with [restoreEditState] when the view is recreated.
+   */
+  fun saveEditState(outState: Bundle) {
+    outState.putString(STATE_OPERATIONS, appliedOperations.joinToString(""))
+    cropView.getNormalizedCrop()?.let {
+      outState.putFloatArray(STATE_CROP, floatArrayOf(it.left, it.top, it.right, it.bottom))
+    }
+  }
+
+  /**
+   * Restores the editing state saved with [saveEditState].
+   * Must be called before [setInputImageUri].
+   */
+  fun restoreEditState(state: Bundle) {
+    appliedOperations.clear()
+    state.getString(STATE_OPERATIONS)?.forEach { appliedOperations.add(it) }
+    state.getFloatArray(STATE_CROP)?.takeIf { it.size == 4 }?.let {
+      cropView.setNormalizedCrop(RectF(it[0], it[1], it[2], it[3]))
+    }
+  }
+
   fun setInputImageUri(uri: Uri) {
     val lifecycleOwner = findViewTreeLifecycleOwner()
     lifecycleOwner?.lifecycleScope?.launch {
       val bitmap = withContext(Dispatchers.IO) {
         val possiblyDownsized = loadBitmapSafely(context, uri)
-        possiblyDownsized?.let { rotateBitmapIfRequired(context, it, uri) }
+        var edited = possiblyDownsized?.let { rotateBitmapIfRequired(context, it, uri) }
+        // replay operations done before the view was recreated
+        appliedOperations.toList().forEach { operation ->
+          edited = edited?.let {
+            when (operation) {
+              OPERATION_ROTATE_LEFT -> imageEditorController.rotateLeft(it)
+              OPERATION_FLIP -> imageEditorController.flip(it)
+              else -> it
+            }
+          }
+        }
+        edited
       }
       imageView.setImageBitmap(bitmap)
       imageView.requestLayout()
@@ -129,6 +168,7 @@ class IONCAMRImageEditorView @JvmOverloads constructor(
 
       withContext(Dispatchers.Main){
         updateImageView(newImage)
+        appliedOperations.add(OPERATION_ROTATE_LEFT)
       }
     }
   }
@@ -173,6 +213,7 @@ class IONCAMRImageEditorView @JvmOverloads constructor(
 
       withContext(Dispatchers.Main){
         updateImageView(newImage)
+        appliedOperations.add(OPERATION_FLIP)
       }
     }
   }
@@ -376,6 +417,10 @@ class IONCAMRImageEditorView @JvmOverloads constructor(
 
   companion object {
     private const val TAG = "IONCAMRImageEditorView"
+    private const val STATE_OPERATIONS = "IMAGE_EDITOR_STATE_OPERATIONS"
+    private const val STATE_CROP = "IMAGE_EDITOR_STATE_CROP"
+    private const val OPERATION_ROTATE_LEFT = 'R'
+    private const val OPERATION_FLIP = 'F'
     private const val IMAGE_OUTPUT_URI_EXTRAS = "IMAGE_EDITOR_OUT_URI_EXTRAS"
     private const val REQUIRED_WIDTH = 1080
     private const val REQUIRED_HEIGHT = 1920

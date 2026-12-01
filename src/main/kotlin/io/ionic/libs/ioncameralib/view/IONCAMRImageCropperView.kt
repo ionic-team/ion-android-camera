@@ -43,6 +43,10 @@ class IONCAMRImageCropperView @JvmOverloads constructor(
   // Flag to check if the image is ready to be cropped, that is, if frame can be drawn around it
   private var isImageReady: Boolean = false
 
+  // Crop rectangle (as fractions of the limits frame) to apply once the corners are set up.
+  // Used to restore the crop after the view is recreated, e.g. on screen rotation.
+  private var pendingNormalizedCrop: RectF? = null
+
   companion object {
     private const val TAG = "IONCAMRImageCropperView"
 
@@ -205,6 +209,55 @@ class IONCAMRImageCropperView @JvmOverloads constructor(
 
     corners = arrayOf(topLeftCorner, topRightCorner, bottomRightCorner, bottomLeftCorner)
 
+    applyPendingNormalizedCrop()
+  }
+
+  /**
+   * Returns the current crop rectangle as fractions (0..1) of the limits frame,
+   * or null if there is nothing to persist yet.
+   */
+  fun getNormalizedCrop(): RectF? {
+    if (corners.isEmpty() || limitsFrame.width() <= 0f || limitsFrame.height() <= 0f) {
+      return pendingNormalizedCrop?.let { RectF(it) }
+    }
+    return RectF(
+      (topLeftCorner.x - limitsFrame.left) / limitsFrame.width(),
+      (topLeftCorner.y - limitsFrame.top) / limitsFrame.height(),
+      (bottomRightCorner.x - limitsFrame.left) / limitsFrame.width(),
+      (bottomRightCorner.y - limitsFrame.top) / limitsFrame.height()
+    )
+  }
+
+  /**
+   * Sets the crop rectangle, as fractions (0..1) of the limits frame.
+   * It is applied as soon as the cropper is set up.
+   */
+  fun setNormalizedCrop(crop: RectF) {
+    pendingNormalizedCrop = RectF(crop)
+    if (corners.isNotEmpty()) {
+      applyPendingNormalizedCrop()
+      invalidate()
+    }
+  }
+
+  private fun applyPendingNormalizedCrop() {
+    val crop = pendingNormalizedCrop ?: return
+    pendingNormalizedCrop = null
+    if (limitsFrame.width() <= 0f || limitsFrame.height() <= 0f) return
+
+    val left = (limitsFrame.left + crop.left * limitsFrame.width()).toInt()
+    val top = (limitsFrame.top + crop.top * limitsFrame.height()).toInt()
+    val right = (limitsFrame.left + crop.right * limitsFrame.width()).toInt()
+    val bottom = (limitsFrame.top + crop.bottom * limitsFrame.height()).toInt()
+
+    topLeftCorner.x = left
+    topLeftCorner.y = top
+    topRightCorner.x = right
+    topRightCorner.y = top
+    bottomRightCorner.x = right
+    bottomRightCorner.y = bottom
+    bottomLeftCorner.x = left
+    bottomLeftCorner.y = bottom
   }
 
   private fun setupBorders() {
