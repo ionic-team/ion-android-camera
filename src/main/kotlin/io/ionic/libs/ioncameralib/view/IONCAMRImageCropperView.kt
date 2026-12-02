@@ -6,6 +6,9 @@ import android.util.AttributeSet
 import android.util.Log
 import android.view.MotionEvent
 import android.view.View
+import io.ionic.libs.ioncameralib.imageeditor.IONCAMRNormalizedCrop
+import io.ionic.libs.ioncameralib.imageeditor.IONCAMRPixelFrame
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 class IONCAMRImageCropperView @JvmOverloads constructor(
@@ -217,48 +220,49 @@ class IONCAMRImageCropperView @JvmOverloads constructor(
    * or null if there is nothing to persist yet.
    */
   fun getNormalizedCrop(): RectF? {
-    if (corners.isEmpty() || limitsFrame.width() <= 0f || limitsFrame.height() <= 0f) {
-      return pendingNormalizedCrop?.let { RectF(it) }
-    }
-    return RectF(
-      (topLeftCorner.x - limitsFrame.left) / limitsFrame.width(),
-      (topLeftCorner.y - limitsFrame.top) / limitsFrame.height(),
-      (bottomRightCorner.x - limitsFrame.left) / limitsFrame.width(),
-      (bottomRightCorner.y - limitsFrame.top) / limitsFrame.height()
+    val limits = limitsFrame.toPixelFrame()
+    val current = if (corners.isEmpty()) null else IONCAMRNormalizedCrop.fromPixelFrame(
+      IONCAMRPixelFrame(topLeftCorner.x, topLeftCorner.y, bottomRightCorner.x, bottomRightCorner.y),
+      limits
     )
+    return current?.let { RectF(it.left, it.top, it.right, it.bottom) }
+      ?: pendingNormalizedCrop?.let { RectF(it) }
   }
 
   /**
    * Sets the crop rectangle, as fractions (0..1) of the limits frame.
-   * It is applied as soon as the cropper is set up.
+   * It is applied as soon as the cropper and its limits are set up.
    */
   fun setNormalizedCrop(crop: RectF) {
     pendingNormalizedCrop = RectF(crop)
-    if (corners.isNotEmpty()) {
-      applyPendingNormalizedCrop()
-      invalidate()
-    }
+    applyPendingNormalizedCrop()
   }
 
+  /**
+   * Applies the pending crop once the corners exist and the limits frame has an area, and only
+   * then forgets it: either of the two can be set up after [setNormalizedCrop] is called.
+   */
   private fun applyPendingNormalizedCrop() {
     val crop = pendingNormalizedCrop ?: return
+    if (corners.isEmpty() || limitsFrame.width() <= 0f || limitsFrame.height() <= 0f) return
     pendingNormalizedCrop = null
-    if (limitsFrame.width() <= 0f || limitsFrame.height() <= 0f) return
 
-    val left = (limitsFrame.left + crop.left * limitsFrame.width()).toInt()
-    val top = (limitsFrame.top + crop.top * limitsFrame.height()).toInt()
-    val right = (limitsFrame.left + crop.right * limitsFrame.width()).toInt()
-    val bottom = (limitsFrame.top + crop.bottom * limitsFrame.height()).toInt()
+    val frame = IONCAMRNormalizedCrop(crop.left, crop.top, crop.right, crop.bottom)
+      .toPixelFrame(limitsFrame.toPixelFrame(), rectangleMinWidth, rectangleMinHeight)
 
-    topLeftCorner.x = left
-    topLeftCorner.y = top
-    topRightCorner.x = right
-    topRightCorner.y = top
-    bottomRightCorner.x = right
-    bottomRightCorner.y = bottom
-    bottomLeftCorner.x = left
-    bottomLeftCorner.y = bottom
+    topLeftCorner.x = frame.left
+    topLeftCorner.y = frame.top
+    topRightCorner.x = frame.right
+    topRightCorner.y = frame.top
+    bottomRightCorner.x = frame.right
+    bottomRightCorner.y = frame.bottom
+    bottomLeftCorner.x = frame.left
+    bottomLeftCorner.y = frame.bottom
+    invalidate()
   }
+
+  private fun RectF.toPixelFrame() =
+    IONCAMRPixelFrame(left.roundToInt(), top.roundToInt(), right.roundToInt(), bottom.roundToInt())
 
   private fun setupBorders() {
 
@@ -276,6 +280,7 @@ class IONCAMRImageCropperView @JvmOverloads constructor(
     this.rectangleMinHeight = this.rectangleMinHeight.coerceAtMost((frame.height() * 0.4).toInt())
     this.rectangleMinWidth = this.rectangleMinWidth.coerceAtMost((frame.width() * 0.4).toInt())
 
+    applyPendingNormalizedCrop()
     limitRectangleToLimits()
   }
 
