@@ -27,6 +27,7 @@ import android.widget.ImageView
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import io.ionic.libs.ioncameralib.helper.IONCAMRFileHelper
+import io.ionic.libs.ioncameralib.imageeditor.IONCAMRImageEditState
 import io.ionic.libs.ioncameralib.imageeditor.IONCAMRImageEditorControllerInterface
 import io.ionic.libs.ioncameralib.imageeditor.IONCAMRImageEditorController
 import io.ionic.libs.ioncameralib.helper.IONCAMRFileHelperInterface
@@ -65,9 +66,9 @@ class IONCAMRImageEditorView @JvmOverloads constructor(
   // Flag to check if the image is ready to be drawn
   private var isImageReady = false
 
-  // Edit operations applied so far (ROTATE_LEFT / FLIP), in order, so they can be replayed
-  // on a freshly loaded image after a configuration change, e.g. screen rotation.
-  private val appliedOperations = mutableListOf<Char>()
+  // Net rotation and flip applied so far, so they can be applied again to a freshly loaded
+  // image after a configuration change, e.g. screen rotation.
+  private var editState = IONCAMRImageEditState()
 
   init {
     LayoutInflater.from(context).inflate(getResourceId("layout/image_editor_view"), this)
@@ -99,7 +100,8 @@ class IONCAMRImageEditorView @JvmOverloads constructor(
    * with [restoreEditState] when the view is recreated.
    */
   fun saveEditState(outState: Bundle) {
-    outState.putString(STATE_OPERATIONS, appliedOperations.joinToString(""))
+    outState.putInt(STATE_QUARTER_TURNS, editState.quarterTurns)
+    outState.putBoolean(STATE_FLIPPED, editState.isFlipped)
     cropView.getNormalizedCrop()?.let {
       outState.putFloatArray(STATE_CROP, floatArrayOf(it.left, it.top, it.right, it.bottom))
     }
@@ -110,8 +112,10 @@ class IONCAMRImageEditorView @JvmOverloads constructor(
    * Must be called before [setInputImageUri].
    */
   fun restoreEditState(state: Bundle) {
-    appliedOperations.clear()
-    state.getString(STATE_OPERATIONS)?.forEach { appliedOperations.add(it) }
+    editState = IONCAMRImageEditState(
+      quarterTurns = state.getInt(STATE_QUARTER_TURNS, 0).mod(4),
+      isFlipped = state.getBoolean(STATE_FLIPPED, false)
+    )
     state.getFloatArray(STATE_CROP)?.takeIf { it.size == 4 }?.let {
       cropView.setNormalizedCrop(RectF(it[0], it[1], it[2], it[3]))
     }
@@ -122,18 +126,9 @@ class IONCAMRImageEditorView @JvmOverloads constructor(
     lifecycleOwner?.lifecycleScope?.launch {
       val bitmap = withContext(Dispatchers.IO) {
         val possiblyDownsized = loadBitmapSafely(context, uri)
-        var edited = possiblyDownsized?.let { rotateBitmapIfRequired(context, it, uri) }
-        // replay operations done before the view was recreated
-        appliedOperations.toList().forEach { operation ->
-          edited = edited?.let {
-            when (operation) {
-              OPERATION_ROTATE_LEFT -> imageEditorController.rotateLeft(it)
-              OPERATION_FLIP -> imageEditorController.flip(it)
-              else -> it
-            }
-          }
-        }
-        edited
+        val oriented = possiblyDownsized?.let { rotateBitmapIfRequired(context, it, uri) }
+        // apply the edits done before the view was recreated
+        oriented?.let { editState.applyTo(it, imageEditorController) }
       }
       imageView.setImageBitmap(bitmap)
       imageView.requestLayout()
@@ -168,7 +163,7 @@ class IONCAMRImageEditorView @JvmOverloads constructor(
 
       withContext(Dispatchers.Main){
         updateImageView(newImage)
-        appliedOperations.add(OPERATION_ROTATE_LEFT)
+        editState = editState.rotatedLeft()
       }
     }
   }
@@ -213,7 +208,7 @@ class IONCAMRImageEditorView @JvmOverloads constructor(
 
       withContext(Dispatchers.Main){
         updateImageView(newImage)
-        appliedOperations.add(OPERATION_FLIP)
+        editState = editState.flipped()
       }
     }
   }
@@ -417,10 +412,9 @@ class IONCAMRImageEditorView @JvmOverloads constructor(
 
   companion object {
     private const val TAG = "IONCAMRImageEditorView"
-    private const val STATE_OPERATIONS = "IMAGE_EDITOR_STATE_OPERATIONS"
+    private const val STATE_QUARTER_TURNS = "IMAGE_EDITOR_STATE_QUARTER_TURNS"
+    private const val STATE_FLIPPED = "IMAGE_EDITOR_STATE_FLIPPED"
     private const val STATE_CROP = "IMAGE_EDITOR_STATE_CROP"
-    private const val OPERATION_ROTATE_LEFT = 'R'
-    private const val OPERATION_FLIP = 'F'
     private const val IMAGE_OUTPUT_URI_EXTRAS = "IMAGE_EDITOR_OUT_URI_EXTRAS"
     private const val REQUIRED_WIDTH = 1080
     private const val REQUIRED_HEIGHT = 1920
