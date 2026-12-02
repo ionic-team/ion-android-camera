@@ -32,6 +32,7 @@ import io.ionic.libs.ioncameralib.imageeditor.IONCAMRImageEditorControllerInterf
 import io.ionic.libs.ioncameralib.imageeditor.IONCAMRImageEditorController
 import io.ionic.libs.ioncameralib.helper.IONCAMRFileHelperInterface
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Dispatchers.Default
 import kotlinx.coroutines.launch
@@ -69,6 +70,9 @@ class IONCAMRImageEditorView @JvmOverloads constructor(
   // Net rotation and flip applied so far, so they can be applied again to a freshly loaded
   // image after a configuration change, e.g. screen rotation.
   private var editState = IONCAMRImageEditState()
+
+  // True while a rotation or flip is being applied to the image on screen. Only used on the main thread.
+  private var isTransforming = false
 
   init {
     LayoutInflater.from(context).inflate(getResourceId("layout/image_editor_view"), this)
@@ -156,17 +160,10 @@ class IONCAMRImageEditorView @JvmOverloads constructor(
     return application.resources.getIdentifier(typeAndName, null, application.packageName)
   }
 
-  private fun onRotateLeft(){
-    CoroutineScope(Default).launch {
-      val sourceImage = (imageView.drawable as BitmapDrawable).bitmap
-      val newImage = imageEditorController.rotateLeft(sourceImage)
-
-      withContext(Dispatchers.Main){
-        updateImageView(newImage)
-        editState = editState.rotatedLeft()
-      }
-    }
+  private fun onRotateLeft() {
+    applyEdit(editState.rotatedLeft()) { imageEditorController.rotateLeft(it) }
   }
+
   private fun onCrop(){
       CoroutineScope(Default).launch {
         Log.d(TAG, "${cropView.getFrame()}")
@@ -201,14 +198,35 @@ class IONCAMRImageEditorView @JvmOverloads constructor(
         (context as Activity).finish()
       }
   }
-  private fun onFlip(){
-    CoroutineScope(Default).launch {
-      val sourceImage = (imageView.drawable as BitmapDrawable).bitmap
-      val newImage = imageEditorController.flip(sourceImage)
+  private fun onFlip() {
+    applyEdit(editState.flipped()) { imageEditorController.flip(it) }
+  }
 
-      withContext(Dispatchers.Main){
-        updateImageView(newImage)
-        editState = editState.flipped()
+  /**
+   * Applies a rotation or flip to the image on screen.
+   *
+   * The new state is recorded right away, on the main thread, so that it is already part of what
+   * [saveEditState] stores if the view is recreated while the (slow, on large images) transform is
+   * still running. Taps while a transform is running are ignored: they would read the same image
+   * and the second result would overwrite the first one, while both edits were recorded.
+   */
+  private fun applyEdit(newState: IONCAMRImageEditState, transform: suspend (Bitmap) -> Bitmap) {
+    if (isTransforming) return
+    val sourceImage = (imageView.drawable as? BitmapDrawable)?.bitmap ?: return
+
+    isTransforming = true
+    val previousState = editState
+    editState = newState
+
+    CoroutineScope(Default).launch {
+      try {
+        val newImage = transform(sourceImage)
+        withContext(Dispatchers.Main) { updateImageView(newImage) }
+      } catch (e: Exception) {
+        Log.e(TAG, "Could not apply the edit to the image", e)
+        withContext(Dispatchers.Main) { editState = previousState }
+      } finally {
+        withContext(NonCancellable + Dispatchers.Main) { isTransforming = false }
       }
     }
   }
