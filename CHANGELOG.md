@@ -8,6 +8,12 @@ The changes documented here do not include those from the original repository.
 
 ## [Unreleased]
 
+## [1.0.4]
+
+### 2026-12-04
+
+- Fix: the image editor keeps the rotate/flip state and the crop when the screen rotates (https://outsystemsrd.atlassian.net/browse/RMET-4411).
+
 ## [1.0.3]
 
 ### 2026-10-30
