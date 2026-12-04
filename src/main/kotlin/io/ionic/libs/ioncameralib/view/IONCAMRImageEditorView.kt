@@ -14,6 +14,7 @@ import android.graphics.RectF
 import android.graphics.drawable.BitmapDrawable
 import androidx.exifinterface.media.ExifInterface
 import android.net.Uri
+import android.os.Bundle
 import android.util.AttributeSet
 import android.util.Log
 import android.view.LayoutInflater
@@ -26,10 +27,12 @@ import android.widget.ImageView
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import io.ionic.libs.ioncameralib.helper.IONCAMRFileHelper
+import io.ionic.libs.ioncameralib.imageeditor.IONCAMRImageEditState
 import io.ionic.libs.ioncameralib.imageeditor.IONCAMRImageEditorControllerInterface
 import io.ionic.libs.ioncameralib.imageeditor.IONCAMRImageEditorController
 import io.ionic.libs.ioncameralib.helper.IONCAMRFileHelperInterface
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Dispatchers.Default
 import kotlinx.coroutines.launch
@@ -64,6 +67,13 @@ class IONCAMRImageEditorView @JvmOverloads constructor(
   // Flag to check if the image is ready to be drawn
   private var isImageReady = false
 
+  // Net rotation and flip applied so far, so they can be applied again to a freshly loaded
+  // image after a configuration change, e.g. screen rotation.
+  private var editState = IONCAMRImageEditState()
+
+  // True while a rotation or flip is being applied to the image on screen. Only used on the main thread.
+  private var isTransforming = false
+
   init {
     LayoutInflater.from(context).inflate(getResourceId("layout/image_editor_view"), this)
 
@@ -89,12 +99,40 @@ class IONCAMRImageEditorView @JvmOverloads constructor(
 
   }
 
+  /**
+   * Saves the current editing state (rotations, flips and crop), to be restored
+   * with [restoreEditState] when the view is recreated.
+   */
+  fun saveEditState(outState: Bundle) {
+    outState.putInt(STATE_QUARTER_TURNS, editState.quarterTurns)
+    outState.putBoolean(STATE_FLIPPED, editState.isFlipped)
+    cropView.getNormalizedCrop()?.let {
+      outState.putFloatArray(STATE_CROP, floatArrayOf(it.left, it.top, it.right, it.bottom))
+    }
+  }
+
+  /**
+   * Restores the editing state saved with [saveEditState].
+   * Must be called before [setInputImageUri].
+   */
+  fun restoreEditState(state: Bundle) {
+    editState = IONCAMRImageEditState(
+      quarterTurns = state.getInt(STATE_QUARTER_TURNS, 0).mod(4),
+      isFlipped = state.getBoolean(STATE_FLIPPED, false)
+    )
+    state.getFloatArray(STATE_CROP)?.takeIf { it.size == 4 }?.let {
+      cropView.setNormalizedCrop(RectF(it[0], it[1], it[2], it[3]))
+    }
+  }
+
   fun setInputImageUri(uri: Uri) {
     val lifecycleOwner = findViewTreeLifecycleOwner()
     lifecycleOwner?.lifecycleScope?.launch {
       val bitmap = withContext(Dispatchers.IO) {
         val possiblyDownsized = loadBitmapSafely(context, uri)
-        possiblyDownsized?.let { rotateBitmapIfRequired(context, it, uri) }
+        val oriented = possiblyDownsized?.let { rotateBitmapIfRequired(context, it, uri) }
+        // apply the edits done before the view was recreated
+        oriented?.let { editState.applyTo(it, imageEditorController) }
       }
       imageView.setImageBitmap(bitmap)
       imageView.requestLayout()
@@ -122,16 +160,10 @@ class IONCAMRImageEditorView @JvmOverloads constructor(
     return application.resources.getIdentifier(typeAndName, null, application.packageName)
   }
 
-  private fun onRotateLeft(){
-    CoroutineScope(Default).launch {
-      val sourceImage = (imageView.drawable as BitmapDrawable).bitmap
-      val newImage = imageEditorController.rotateLeft(sourceImage)
-
-      withContext(Dispatchers.Main){
-        updateImageView(newImage)
-      }
-    }
+  private fun onRotateLeft() {
+    applyEdit(editState.rotatedLeft()) { imageEditorController.rotateLeft(it) }
   }
+
   private fun onCrop(){
       CoroutineScope(Default).launch {
         Log.d(TAG, "${cropView.getFrame()}")
@@ -166,13 +198,35 @@ class IONCAMRImageEditorView @JvmOverloads constructor(
         (context as Activity).finish()
       }
   }
-  private fun onFlip(){
-    CoroutineScope(Default).launch {
-      val sourceImage = (imageView.drawable as BitmapDrawable).bitmap
-      val newImage = imageEditorController.flip(sourceImage)
+  private fun onFlip() {
+    applyEdit(editState.flipped()) { imageEditorController.flip(it) }
+  }
 
-      withContext(Dispatchers.Main){
-        updateImageView(newImage)
+  /**
+   * Applies a rotation or flip to the image on screen.
+   *
+   * The new state is recorded right away, on the main thread, so that it is already part of what
+   * [saveEditState] stores if the view is recreated while the (slow, on large images) transform is
+   * still running. Taps while a transform is running are ignored: they would read the same image
+   * and the second result would overwrite the first one, while both edits were recorded.
+   */
+  private fun applyEdit(newState: IONCAMRImageEditState, transform: suspend (Bitmap) -> Bitmap) {
+    if (isTransforming) return
+    val sourceImage = (imageView.drawable as? BitmapDrawable)?.bitmap ?: return
+
+    isTransforming = true
+    val previousState = editState
+    editState = newState
+
+    CoroutineScope(Default).launch {
+      try {
+        val newImage = transform(sourceImage)
+        withContext(Dispatchers.Main) { updateImageView(newImage) }
+      } catch (e: Exception) {
+        Log.e(TAG, "Could not apply the edit to the image", e)
+        withContext(Dispatchers.Main) { editState = previousState }
+      } finally {
+        withContext(NonCancellable + Dispatchers.Main) { isTransforming = false }
       }
     }
   }
@@ -376,6 +430,9 @@ class IONCAMRImageEditorView @JvmOverloads constructor(
 
   companion object {
     private const val TAG = "IONCAMRImageEditorView"
+    private const val STATE_QUARTER_TURNS = "IMAGE_EDITOR_STATE_QUARTER_TURNS"
+    private const val STATE_FLIPPED = "IMAGE_EDITOR_STATE_FLIPPED"
+    private const val STATE_CROP = "IMAGE_EDITOR_STATE_CROP"
     private const val IMAGE_OUTPUT_URI_EXTRAS = "IMAGE_EDITOR_OUT_URI_EXTRAS"
     private const val REQUIRED_WIDTH = 1080
     private const val REQUIRED_HEIGHT = 1920
