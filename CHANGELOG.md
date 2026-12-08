@@ -8,6 +8,12 @@ The changes documented here do not include those from the original repository.
 
 ## [Unreleased]
 
+## [1.0.5]
+
+### 2026-12-08
+
+- Fix: the loading screen no longer stays on screen after choosing from the gallery when processing finishes before the loading activity is created (https://outsystemsrd.atlassian.net/browse/RMET-5696).
+
 ## [1.0.4]
 
 ### 2026-12-04
