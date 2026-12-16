@@ -27,6 +27,14 @@ class IONCAMRImageHelperMock : IONCAMRImageHelperInterface {
         Mockito.lenient().`when`(this.height).thenReturn(1080)
     }
     var isBitmapNull = false
+    /** Bitmap returned when decoding a stream. Null by default, as decoding isn't simulated. */
+    var decodedStreamBitmap: Bitmap? = null
+    /** Bitmap returned when scaling. Null by default, as scaling isn't simulated. */
+    var scaledBitmap: Bitmap? = null
+    val scaledBitmapSizes = mutableListOf<Pair<Int, Int>>()
+    val writtenBitmapFiles = mutableListOf<WrittenBitmapFile>()
+
+    data class WrittenBitmapFile(val fileName: String?, val encodingType: Int, val quality: Int)
 
     override fun getBitmapForInputStream(fileStream: InputStream?): Bitmap? {
         return if (isBitmapNull) {
@@ -75,7 +83,7 @@ class IONCAMRImageHelperMock : IONCAMRImageHelperInterface {
     }
 
     override fun decodeStream(fileStream: InputStream?, options: BitmapFactory.Options): Bitmap? {
-        return null
+        return decodedStreamBitmap
     }
 
     override fun decodeFile(resultImagePath: String?): Bitmap? {
@@ -109,7 +117,8 @@ class IONCAMRImageHelperMock : IONCAMRImageHelperInterface {
         scaledWidth: Int,
         scaledHeight: Int
     ): Bitmap? {
-        return null
+        scaledBitmapSizes.add(Pair(scaledWidth, scaledHeight))
+        return scaledBitmap
     }
 
     override fun transformBitmapWithMatrix(bitmap: Bitmap?, transformMatrix: Matrix?): Bitmap? {
@@ -128,6 +137,7 @@ class IONCAMRImageHelperMock : IONCAMRImageHelperInterface {
         if(writeBitmapToFileByNameError){
             throw Exception()
         }
+        writtenBitmapFiles.add(WrittenBitmapFile(fileName, encodingType, quality))
     }
 
     override fun recycleBitmap(bitmap: Bitmap?) {

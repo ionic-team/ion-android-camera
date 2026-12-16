@@ -24,6 +24,7 @@ class IONCAMRFileHelperMock: IONCAMRFileHelperInterface {
     var isUriNull = false
     var isFileStreamNull = false
     var inputStreamUriFilePath: String? = FILE_LOCATION
+    var realPath: String = FILE_LOCATION
 
     companion object {
         const val GET_URI_SUCCESS = 0
@@ -33,7 +34,7 @@ class IONCAMRFileHelperMock: IONCAMRFileHelperInterface {
     }
 
     override fun getRealPath(uri: Uri?, context: Context?): String? {
-        return if (fileLocationNotNull) FILE_LOCATION else null
+        return if (fileLocationNotNull) realPath else null
     }
 
     override fun getRealPath(uriString: String, context: Context): String? {

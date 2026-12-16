@@ -8,6 +8,13 @@ The changes documented here do not include those from the original repository.
 
 ## [Unreleased]
 
+## [1.1.0]
+
+### 2026-12-16
+
+- Fix: `onChooseFromGalleryResult` and `onChooseFromGalleryEditResult` accept an optional `IONCAMRGalleryParameters` with `targetWidth`, `targetHeight` and `quality`. When set, the picked pictures are scaled down to fit within the target size (keeping their aspect ratio, never scaled up), stored as JPEG with the given quality in a new file, and the result points to that file (https://github.com/ionic-team/capacitor-camera/issues/48).
+- Fix: `metadata.size` of pictures stored in the app's storage, like edited pictures, is no longer empty.
+
 ## [1.0.5]
 
 ### 2026-12-08
