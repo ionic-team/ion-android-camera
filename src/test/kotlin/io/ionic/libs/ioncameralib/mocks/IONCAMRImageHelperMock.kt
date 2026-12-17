@@ -31,6 +31,8 @@ class IONCAMRImageHelperMock : IONCAMRImageHelperInterface {
     var decodedStreamBitmap: Bitmap? = null
     /** Bitmap returned when scaling. Null by default, as scaling isn't simulated. */
     var scaledBitmap: Bitmap? = null
+    /** Bitmaps returned by consecutive scalings, before falling back to `scaledBitmap`. */
+    val scaledBitmapResults = mutableListOf<Bitmap?>()
     val scaledBitmapSizes = mutableListOf<Pair<Int, Int>>()
     val writtenBitmapFiles = mutableListOf<WrittenBitmapFile>()
 
@@ -118,7 +120,7 @@ class IONCAMRImageHelperMock : IONCAMRImageHelperInterface {
         scaledHeight: Int
     ): Bitmap? {
         scaledBitmapSizes.add(Pair(scaledWidth, scaledHeight))
-        return scaledBitmap
+        return if (scaledBitmapResults.isNotEmpty()) scaledBitmapResults.removeAt(0) else scaledBitmap
     }
 
     override fun transformBitmapWithMatrix(bitmap: Bitmap?, transformMatrix: Matrix?): Bitmap? {

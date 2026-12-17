@@ -197,7 +197,10 @@ class IONCAMRGalleryManager(
                     fileLocation,
                     fileHelper.getUriFromString(fileLocation),
                     includeMetadata,
-                    galleryParameters
+                    galleryParameters,
+                    // The editor's output is a file in the temporary directory, but an external
+                    // editor may have changed the picked file in place, which must be kept
+                    deleteSourceWhenProcessed = isInTemporaryDirectory(activity, fileLocation)
                 )
                 if (mediaResult == null) {
                     onError(IONCAMRError.EDIT_IMAGE_ERROR)
@@ -269,7 +272,7 @@ class IONCAMRGalleryManager(
         val processedPath = mediaProcessor.processGalleryPicture(activity, filePath, galleryParameters)
             ?: return null
         if (deleteSourceWhenProcessed) {
-            File(filePath).delete()
+            File(fileHelper.stripFileProtocol(filePath) ?: filePath).delete()
         }
         return mediaProcessor.createImageMediaResult(
             activity,
@@ -278,6 +281,17 @@ class IONCAMRGalleryManager(
             includeMetadata,
             null
         )
+    }
+
+    /**
+     * Whether `filePath` is in the app's temporary directory, where the library stores the files it
+     * creates, like the editor's output. Files elsewhere belong to the user and are never deleted.
+     */
+    private fun isInTemporaryDirectory(activity: Activity, filePath: String): Boolean {
+        val temporaryDirectory = fileHelper.getTempDirectoryPath(activity) ?: return false
+        val path = fileHelper.stripFileProtocol(filePath)
+        if (path.isNullOrEmpty()) return false
+        return File(path).canonicalFile.startsWith(File(temporaryDirectory).canonicalFile)
     }
 
     fun extractUris(intent: Intent?): List<Uri> {

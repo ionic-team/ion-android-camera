@@ -25,6 +25,13 @@ class IONCAMRFileHelperMock: IONCAMRFileHelperInterface {
     var isFileStreamNull = false
     var inputStreamUriFilePath: String? = FILE_LOCATION
     var realPath: String = FILE_LOCATION
+    /** Real path per picked uri, for picks with several items. Falls back to `realPath`. */
+    var realPathByUri: Map<Uri, String> = emptyMap()
+    /** Mime type per file path, for picks mixing pictures and videos. Falls back to `mimeType`. */
+    var mimeTypeByPath: Map<String, String?> = emptyMap()
+    var tempDirectoryPath: String? = "myPath"
+    /** Paths whose extension was requested, which are the ones used to build the metadata. */
+    val fileExtensionRequests = mutableListOf<String>()
 
     companion object {
         const val GET_URI_SUCCESS = 0
@@ -34,7 +41,7 @@ class IONCAMRFileHelperMock: IONCAMRFileHelperInterface {
     }
 
     override fun getRealPath(uri: Uri?, context: Context?): String? {
-        return if (fileLocationNotNull) realPath else null
+        return if (fileLocationNotNull) uri?.let { realPathByUri[it] } ?: realPath else null
     }
 
     override fun getRealPath(uriString: String, context: Context): String? {
@@ -58,7 +65,7 @@ class IONCAMRFileHelperMock: IONCAMRFileHelperInterface {
     }
 
     override fun getMimeType(uriString: String, activity: Activity?): String? {
-        return mimeType
+        return if (mimeTypeByPath.containsKey(uriString)) mimeTypeByPath[uriString] else mimeType
     }
 
     override fun writeUncompressedImage(activity: Activity?, fis: InputStream?, dest: Uri?) {
@@ -95,7 +102,7 @@ class IONCAMRFileHelperMock: IONCAMRFileHelperInterface {
     }
 
     override fun getTempDirectoryPath(activity: Activity?): String? {
-        return "myPath"
+        return tempDirectoryPath
     }
 
     override fun saveImage(path: String, bitmap: Bitmap) {
@@ -123,6 +130,7 @@ class IONCAMRFileHelperMock: IONCAMRFileHelperInterface {
     }
 
     override fun getFileExtension(filePath: String): String? {
+        fileExtensionRequests.add(filePath)
         return fileExtension
     }
 
