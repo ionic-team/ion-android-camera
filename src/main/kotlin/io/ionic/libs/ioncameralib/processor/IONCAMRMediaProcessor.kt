@@ -20,6 +20,7 @@ import io.ionic.libs.ioncameralib.helper.IONCAMRImageHelperInterface
 import io.ionic.libs.ioncameralib.helper.IONCAMRMediaHelperInterface
 import io.ionic.libs.ioncameralib.model.IONCAMRCameraParameters
 import io.ionic.libs.ioncameralib.model.IONCAMRError
+import io.ionic.libs.ioncameralib.model.IONCAMRGalleryParameters
 import io.ionic.libs.ioncameralib.model.IONCAMRMediaMetadata
 import io.ionic.libs.ioncameralib.model.IONCAMRMediaResult
 import io.ionic.libs.ioncameralib.model.IONCAMRMediaType
@@ -29,6 +30,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.text.SimpleDateFormat
 import java.util.Date
+import java.util.UUID
 import kotlin.math.roundToInt
 
 class IONCAMRMediaProcessor(
@@ -366,9 +368,61 @@ class IONCAMRMediaProcessor(
 
 
     /**
+     * Applies the Choose from Gallery picture options to a picked picture: scales it down to fit
+     * within the target size (keeping its aspect ratio and never scaling it up), rotates it
+     * according to its EXIF orientation and stores it as a JPEG with the given quality in a new
+     * file in the app's temporary directory.
+     *
+     * @param activity  Activity object, used to access the app's temporary directory.
+     * @param imagePath  Path of the picked picture. It is left untouched.
+     * @param galleryParameters  The picture options to apply.
+     * @return The path of the new file. Null if an error occurred.
+     */
+    fun processGalleryPicture(
+        activity: Activity,
+        imagePath: String,
+        galleryParameters: IONCAMRGalleryParameters
+    ): String? {
+        // Without a target size the picture keeps its dimensions, since it is never scaled up
+        val targetWidth = if (galleryParameters.hasTargetSize) galleryParameters.targetWidth else Int.MAX_VALUE
+        val targetHeight = if (galleryParameters.hasTargetSize) galleryParameters.targetHeight else Int.MAX_VALUE
+        val quality = galleryParameters.quality.coerceIn(0, IMAGE_MAX_QUALITY)
+        val camParameters = IONCAMRCameraParameters(
+            mQuality = quality,
+            targetWidth = targetWidth,
+            targetHeight = targetHeight,
+            encodingType = JPEG,
+            mediaType = IONCAMRMediaType.PICTURE.type,
+            allowEdit = false,
+            correctOrientation = true,
+            saveToPhotoAlbum = false,
+            includeMetadata = false
+        )
+
+        val bitmap = try {
+            getScaledAndRotatedBitmap(activity, imagePath, camParameters, scaleUp = false)
+        } catch (e: IOException) {
+            Log.d(LOG_TAG, "Unable to scale the gallery picture: $e")
+            null
+        } ?: return null
+
+        return try {
+            val file = createCaptureFile(activity, JPEG, "IMG_${UUID.randomUUID()}")
+            imageHelper.writeBitmapToFileByName(bitmap, file.absolutePath, JPEG, quality)
+            file.absolutePath
+        } catch (e: Exception) {
+            Log.d(LOG_TAG, "Unable to store the gallery picture: $e")
+            null
+        } finally {
+            imageHelper.recycleBitmap(bitmap)
+        }
+    }
+
+    /**
      * Return a scaled and rotated bitmap based on the target width and height
      *
      * @param imageUrl
+     * @param scaleUp  Whether an image smaller than the target size is scaled up to it.
      * @return
      * @throws IOException
      */
@@ -376,7 +430,8 @@ class IONCAMRMediaProcessor(
     private fun getScaledAndRotatedBitmap(
         activity: Activity?,
         imageUrl: String,
-        camParameters: IONCAMRCameraParameters
+        camParameters: IONCAMRCameraParameters,
+        scaleUp: Boolean = true
     ): Bitmap? {
         // If no new width or height were specified, and orientation is not needed return the original bitmap
         if (camParameters.targetWidth <= 0 && camParameters.targetHeight <= 0 && !camParameters.correctOrientation) {
@@ -499,12 +554,17 @@ class IONCAMRMediaProcessor(
             }
 
             // determine the correct aspect ratio
-            val widthHeight: IntArray = calculateAspectRatio(
-                rotatedWidth,
-                rotatedHeight,
-                camParameters.targetWidth,
-                camParameters.targetHeight
-            )
+            val fitsTargetSize = rotatedWidth <= camParameters.targetWidth && rotatedHeight <= camParameters.targetHeight
+            val widthHeight: IntArray = if (!scaleUp && fitsTargetSize) {
+                intArrayOf(rotatedWidth, rotatedHeight)
+            } else {
+                calculateAspectRatio(
+                    rotatedWidth,
+                    rotatedHeight,
+                    camParameters.targetWidth,
+                    camParameters.targetHeight
+                )
+            }
 
             // Load in the smallest bitmap possible that is closest to the size we want
             options.inJustDecodeBounds = false

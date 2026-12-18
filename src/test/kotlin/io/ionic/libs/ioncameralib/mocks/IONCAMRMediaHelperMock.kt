@@ -12,6 +12,8 @@ class IONCAMRMediaHelperMock: IONCAMRMediaHelperInterface {
     var existsActivity = true
     var duration = 2222
     var resolution = Pair(1080, 1080)
+    /** Paths whose resolution was requested, which are the ones used to build the metadata. */
+    val imageResolutionRequests = mutableListOf<String>()
 
     override fun openDeviceCamera(activity: Activity?, imageUri: Uri?, returnType: Int) {
         // do nothing
@@ -66,6 +68,7 @@ class IONCAMRMediaHelperMock: IONCAMRMediaHelperInterface {
     }
 
     override fun getImageResolution(imagePath: String): Pair<Int, Int> {
+        imageResolutionRequests.add(imagePath)
         return resolution
     }
 

@@ -15,6 +15,7 @@ import io.ionic.libs.ioncameralib.helper.IONCAMRMediaHelperInterface
 import io.ionic.libs.ioncameralib.model.IONCAMRCameraParameters
 import io.ionic.libs.ioncameralib.model.IONCAMREditParameters
 import io.ionic.libs.ioncameralib.model.IONCAMRError
+import io.ionic.libs.ioncameralib.model.IONCAMRGalleryParameters
 import io.ionic.libs.ioncameralib.model.IONCAMRMediaResult
 import io.ionic.libs.ioncameralib.model.IONCAMRMediaType
 import io.ionic.libs.ioncameralib.processor.IONCAMRMediaProcessor
@@ -87,6 +88,8 @@ class IONCAMRGalleryManager(
      * @param onSuccess The code the be executed if the operation was successfully.
      *                  Returns a list of media item results.
      * @param onError  he code the be executed if the operation was not successfully.
+     * @param galleryParameters  Picture options (target size and quality) to apply to the picked
+     *                           pictures. Null returns the original pictures.
      */
     suspend fun onChooseFromGalleryResult(
         activity: Activity,
@@ -94,7 +97,8 @@ class IONCAMRGalleryManager(
         intent: Intent?,
         includeMetadata: Boolean = false,
         onSuccess: (List<IONCAMRMediaResult>) -> Unit,
-        onError: (IONCAMRError) -> Unit
+        onError: (IONCAMRError) -> Unit,
+        galleryParameters: IONCAMRGalleryParameters? = null
     ) {
 
         if (intent == null) {
@@ -114,16 +118,24 @@ class IONCAMRGalleryManager(
                 for (uri in uris) {
 
                     var fileLocation = fileHelper.getRealPath(uri, activity)
+                    var isCachedCopy = false
 
                     // when fileLocation = null means the file isn't available on the local filesystem.
 
                     if (fileLocation == null) {
                         fileLocation =
                             fileHelper.getImagePathFromInputStreamUri(activity, uri) ?: continue
+                        isCachedCopy = true
                     }
 
-                    val mediaResult =
-                        createMediaResult(activity, fileLocation, uri, includeMetadata)
+                    val mediaResult = createMediaResult(
+                        activity,
+                        fileLocation,
+                        uri,
+                        includeMetadata,
+                        galleryParameters,
+                        deleteSourceWhenProcessed = isCachedCopy
+                    )
 
                     if (mediaResult == null) {
                         onError(IONCAMRError.GENERIC_CHOOSE_MULTIMEDIA_ERROR)
@@ -156,6 +168,8 @@ class IONCAMRGalleryManager(
      * @param onSuccess The code the be executed if the operation was successfully.
      *                  Returns a list of media item results.
      * @param onError  he code the be executed if the operation was not successfully.
+     * @param galleryParameters  Picture options (target size and quality) to apply to the edited
+     *                           picture. Null returns the edited picture as is.
      */
     suspend fun onChooseFromGalleryEditResult(
         activity: Activity,
@@ -163,7 +177,8 @@ class IONCAMRGalleryManager(
         intent: Intent?,
         includeMetadata: Boolean = false,
         onSuccess: (List<IONCAMRMediaResult>) -> Unit,
-        onError: (IONCAMRError) -> Unit
+        onError: (IONCAMRError) -> Unit,
+        galleryParameters: IONCAMRGalleryParameters? = null
     ) {
         when (resultCode) {
 
@@ -181,7 +196,11 @@ class IONCAMRGalleryManager(
                     activity,
                     fileLocation,
                     fileHelper.getUriFromString(fileLocation),
-                    includeMetadata
+                    includeMetadata,
+                    galleryParameters,
+                    // The editor's output is a file in the temporary directory, but an external
+                    // editor may have changed the picked file in place, which must be kept
+                    deleteSourceWhenProcessed = isInTemporaryDirectory(activity, fileLocation)
                 )
                 if (mediaResult == null) {
                     onError(IONCAMRError.EDIT_IMAGE_ERROR)
@@ -223,6 +242,10 @@ class IONCAMRGalleryManager(
      * Transforms the media item uri into a media result object.
      * @param activity  Activity object that will be necessary to launch the edit activity.
      * @param filePath  The uri for the media item.
+     * @param galleryParameters  Picture options to apply. When they apply, the result points to a
+     *                           new file with the processed picture.
+     * @param deleteSourceWhenProcessed  Whether `filePath` is a temporary copy that can be deleted
+     *                                   once the processed picture is stored.
      * @return An object containing relevant information for the media item.
      *          Null if an error occurred.
      */
@@ -231,16 +254,44 @@ class IONCAMRGalleryManager(
         filePath: String,
         uri: Uri,
         includeMetadata: Boolean,
+        galleryParameters: IONCAMRGalleryParameters? = null,
+        deleteSourceWhenProcessed: Boolean = false
     ): IONCAMRMediaResult? {
 
         val mimeType = fileHelper.getMimeType(filePath, activity)
         val isImage = mimeType != null && mimeType.startsWith("image")
 
-        return if (isImage) {
-            mediaProcessor.createImageMediaResult(activity, filePath, uri, includeMetadata, null)
-        } else {
-            mediaProcessor.createVideoMediaResult(activity, filePath, uri, includeMetadata)
+        if (!isImage) {
+            return mediaProcessor.createVideoMediaResult(activity, filePath, uri, includeMetadata)
         }
+
+        if (galleryParameters?.appliesToPictures != true) {
+            return mediaProcessor.createImageMediaResult(activity, filePath, uri, includeMetadata, null)
+        }
+
+        val processedPath = mediaProcessor.processGalleryPicture(activity, filePath, galleryParameters)
+            ?: return null
+        if (deleteSourceWhenProcessed) {
+            File(fileHelper.stripFileProtocol(filePath) ?: filePath).delete()
+        }
+        return mediaProcessor.createImageMediaResult(
+            activity,
+            processedPath,
+            fileHelper.getUriFromString(processedPath),
+            includeMetadata,
+            null
+        )
+    }
+
+    /**
+     * Whether `filePath` is in the app's temporary directory, where the library stores the files it
+     * creates, like the editor's output. Files elsewhere belong to the user and are never deleted.
+     */
+    private fun isInTemporaryDirectory(activity: Activity, filePath: String): Boolean {
+        val temporaryDirectory = fileHelper.getTempDirectoryPath(activity) ?: return false
+        val path = fileHelper.stripFileProtocol(filePath)
+        if (path.isNullOrEmpty()) return false
+        return File(path).canonicalFile.startsWith(File(temporaryDirectory).canonicalFile)
     }
 
     fun extractUris(intent: Intent?): List<Uri> {

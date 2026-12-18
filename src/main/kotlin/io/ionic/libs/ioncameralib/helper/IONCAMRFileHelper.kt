@@ -387,6 +387,13 @@ class IONCAMRFileHelper: IONCAMRFileHelperInterface {
     }
 
     override fun getFileSizeFromUri(activity: Activity, uri: Uri): Long? {
+        // Files in the app's storage, like the edited or processed pictures, aren't known by any content provider
+        if (uri.scheme == null || uri.scheme == "file") {
+            val file = uri.path?.let { File(it) }
+            if (file != null && file.exists()) {
+                return file.length()
+            }
+        }
         activity.applicationContext.contentResolver.query(uri, null, null, null, null)
             ?.use { cursor ->
                 val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
