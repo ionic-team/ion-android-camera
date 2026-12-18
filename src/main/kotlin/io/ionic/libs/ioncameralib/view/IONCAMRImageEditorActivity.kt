@@ -30,6 +30,10 @@ class IONCAMRImageEditorActivity : ComponentActivity() {
             insets
         }
 
+        savedInstanceState?.getBundle(EDITOR_STATE_EXTRAS)?.let {
+            editorView.restoreEditState(it)
+        }
+
         intent.extras?.let {
             val inputUri = Uri.parse(it.getString(IMAGE_INPUT_URI_EXTRAS))
             val outputUri = Uri.parse(it.getString(IMAGE_OUTPUT_URI_EXTRAS))
@@ -43,6 +47,11 @@ class IONCAMRImageEditorActivity : ComponentActivity() {
         )
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBundle(EDITOR_STATE_EXTRAS, Bundle().also { editorView.saveEditState(it) })
+    }
+
     private fun getResourceId(typeAndName: String): Int {
         return application.resources.getIdentifier(typeAndName, null, application.packageName)
     }
@@ -50,5 +59,6 @@ class IONCAMRImageEditorActivity : ComponentActivity() {
     companion object {
         const val IMAGE_INPUT_URI_EXTRAS = "IMAGE_EDITOR_IN_URI_EXTRAS"
         const val IMAGE_OUTPUT_URI_EXTRAS = "IMAGE_EDITOR_OUT_URI_EXTRAS"
+        private const val EDITOR_STATE_EXTRAS = "IMAGE_EDITOR_STATE_EXTRAS"
     }
 }

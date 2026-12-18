@@ -15,6 +15,24 @@ class IONCAMRLoadingActivity : ComponentActivity() {
 
     companion object {
         const val DISMISS_INTENT_FILTER = "LoadingActivity_Dismiss"
+
+        /**
+         * Set when a dismiss was requested. startActivity is asynchronous, so the dismiss broadcast
+         * can be sent before this activity registers its receiver (e.g. small images processed quickly).
+         * The activity checks this flag after registering, so the dismiss is never missed.
+         */
+        @Volatile
+        private var dismissRequested = false
+
+        /** Call before starting the activity, to discard any stale dismiss request. */
+        internal fun markShown() {
+            dismissRequested = false
+        }
+
+        /** Call when processing is done. Must be set before the broadcast is sent. */
+        internal fun markDismissRequested() {
+            dismissRequested = true
+        }
     }
 
     @SuppressLint("UnspecifiedRegisterReceiverFlag")
@@ -30,6 +48,11 @@ class IONCAMRLoadingActivity : ComponentActivity() {
             registerReceiver(dismissBroadcastReceiver, IntentFilter(DISMISS_INTENT_FILTER))
         }
         enableEdgeToEdge()
+        // Must be checked after the receiver is registered: a dismiss either sets the flag before this
+        // check, or its broadcast arrives after registration. Either way the activity finishes.
+        if (dismissRequested) {
+            finish()
+        }
     }
 
     private val dismissBroadcastReceiver: BroadcastReceiver = object : BroadcastReceiver() {

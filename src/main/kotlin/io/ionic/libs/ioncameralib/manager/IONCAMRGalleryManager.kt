@@ -249,10 +249,13 @@ class IONCAMRGalleryManager(
     }
 
     private fun showLoadingScreen(activity: Activity) {
+        IONCAMRLoadingActivity.markShown()
         activity.startActivity(Intent(activity, IONCAMRLoadingActivity::class.java))
     }
 
     private fun dismissLoadingScreen(activity: Activity) {
+        // Flag first: the activity may not have registered its receiver yet, so the broadcast alone can be missed
+        IONCAMRLoadingActivity.markDismissRequested()
         activity.sendBroadcast(Intent(IONCAMRLoadingActivity.DISMISS_INTENT_FILTER))
     }
 

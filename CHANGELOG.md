@@ -12,6 +12,24 @@ The changes documented here do not include those from the original repository.
 
 - Fix: declare `junit` as `testImplementation` only. It was also an `implementation` dependency, so the published POM gave it `runtime` scope and every app using the library shipped JUnit and Hamcrest (395 classes, about 100 KB of APK) in its release build.
 
+## [1.0.5]
+
+### 2026-12-08
+
+- Fix: the loading screen no longer stays on screen after choosing from the gallery when processing finishes before the loading activity is created (https://outsystemsrd.atlassian.net/browse/RMET-5696).
+
+## [1.0.4]
+
+### 2026-12-04
+
+- Fix: the image editor keeps the rotate/flip state and the crop when the screen rotates (https://outsystemsrd.atlassian.net/browse/RMET-4411).
+
+## [1.0.3]
+
+### 2026-10-30
+
+- Chore: Update dependencies and build tooling (AGP 8.13.0, androidx libraries, Material 1.13.0, gson, coroutines 1.9.0, test libraries).
+
 ## [1.0.2]
 
 ### 2026-07-08
